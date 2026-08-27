@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>NPC 아레나 파이터</title>
+<style>
+  body {
+    margin: 0;
+    padding: 20px;
+    background: #f1efe8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    width: 640px;
+    max-width: 100%;
+    margin-bottom: 8px;
+    font-size: 14px;
+    color: #5f5e5a;
+  }
+  #hud span { font-weight: 600; color: #2c2c2a; }
+  #wrap {
+    position: relative;
+    width: 640px;
+    max-width: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #d3d1c7;
+    background: #fff;
+  }
+  canvas { display: block; width: 100%; height: auto; }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #fff;
+    text-align: center;
+    padding: 20px;
+    box-sizing: border-box;
+  }
+  #overlay div { font-size: 16px; font-weight: 500; color: #2c2c2a; }
+  button {
+    padding: 8px 20px;
+    font-size: 14px;
+    border-radius: 8px;
+    border: 1px solid #b4b2a9;
+    background: #fff;
+    cursor: pointer;
+  }
+  button:hover { background: #f1efe8; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div>체력: <span id="hp">100</span></div>
+  <div>점수: <span id="score">0</span></div>
+  <div>웨이브: <span id="wave">1</span></div>
+</div>
+<div id="wrap">
+  <canvas id="game" width="640" height="380"></canvas>
+  <div id="overlay">
+    <div>방향키/WASD로 이동, 스페이스바로 공격</div>
+    <button id="startBtn">시작</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  var W = canvas.width, H = canvas.height;
+  var hpEl = document.getElementById('hp');
+  var scoreEl = document.getElementById('score');
+  var waveEl = document.getElementById('wave');
+  var overlay = document.getElementById('overlay');
+  var startBtn = document.getElementById('startBtn');
+
+  var keys = {};
+  window.addEventListener('keydown', function(e){
+    keys[e.key.toLowerCase()] = true;
+    if(e.key === ' ') e.preventDefault();
+  });
+  window.addEventListener('keyup', function(e){ keys[e.key.toLowerCase()] = false; });
+
+  var player, npcs, particles, score, wave, hp, attackCooldown, spawnTimer, running, npcsToSpawn;
+
+  function reset(){
+    player = { x: W/2, y: H/2, r: 14, speed: 2.6, facing: {x:1,y:0}, attacking: 0 };
+    npcs = [];
+    particles = [];
+    score = 0;
+    wave = 1;
+    hp = 100;
+    attackCooldown = 0;
+    spawnTimer = 0;
+    npcsToSpawn = 3;
+    running = true;
+    hpEl.textContent = hp;
+    scoreEl.textContent = score;
+    waveEl.textContent = wave;
+  }
+
+  function spawnNpc(){
+    var edge = Math.floor(Math.random()*4);
+    var x,y;
+    if(edge===0){ x=Math.random()*W; y=-20; }
+    else if(edge===1){ x=W+20; y=Math.random()*H; }
+    else if(edge===2){ x=Math.random()*W; y=H+20; }
+    else { x=-20; y=Math.random()*H; }
+    npcs.push({ x:x, y:y, r:12, hp:30, maxHp:30, speed:0.9 + wave*0.08, hitFlash:0 });
+  }
+
+  function update(){
+    if(!running) return;
+
+    var dx=0, dy=0;
+    if(keys['arrowup']||keys['w']) dy -= 1;
+    if(keys['arrowdown']||keys['s']) dy += 1;
+    if(keys['arrowleft']||keys['a']) dx -= 1;
+    if(keys['arrowright']||keys['d']) dx += 1;
+    var len = Math.hypot(dx,dy);
+    if(len>0){
+      dx/=len; dy/=len;
+      player.facing = {x:dx,y:dy};
+      player.x = Math.max(player.r, Math.min(W-player.r, player.x + dx*player.speed));
+      player.y = Math.max(player.r, Math.min(H-player.r, player.y + dy*player.speed));
+    }
+
+    if(attackCooldown>0) attackCooldown--;
+    if(player.attacking>0) player.attacking--;
+
+    if(keys[' '] && attackCooldown<=0){
+      attackCooldown = 22;
+      player.attacking = 10;
+      var ax = player.x + player.facing.x*30;
+      var ay = player.y + player.facing.y*30;
+      for(var i=npcs.length-1;i>=0;i--){
+        var n = npcs[i];
+        var d = Math.hypot(n.x-ax, n.y-ay);
+        if(d < 34){
+          n.hp -= 20;
+          n.hitFlash = 8;
+          var kb = 8;
+          n.x += player.facing.x*kb;
+          n.y += player.facing.y*kb;
+          if(n.hp<=0){
+            for(var p=0;p<6;p++){
+              particles.push({x:n.x,y:n.y,vx:(Math.random()-0.5)*4,vy:(Math.random()-0.5)*4,life:20});
+            }
+            npcs.splice(i,1);
+            score += 10;
+            scoreEl.textContent = score;
+          }
+        }
+      }
+    }
+
+    spawnTimer++;
+    if(npcsToSpawn>0 && spawnTimer>40){
+      spawnTimer=0;
+      spawnNpc();
+      npcsToSpawn--;
+    }
+    if(npcsToSpawn<=0 && npcs.length===0){
+      wave++;
+      waveEl.textContent = wave;
+      npcsToSpawn = 3 + wave;
+    }
+
+    for(var j=0;j<npcs.length;j++){
+      var m = npcs[j];
+      if(m.hitFlash>0) m.hitFlash--;
+      var ndx = player.x-m.x, ndy = player.y-m.y;
+      var ndlen = Math.hypot(ndx,ndy) || 1;
+      m.x += (ndx/ndlen)*m.speed;
+      m.y += (ndy/ndlen)*m.speed;
+      if(ndlen < player.r+m.r){
+        hp -= 0.4;
+        if(hp<0) hp=0;
+        hpEl.textContent = Math.round(hp);
+        if(hp<=0){
+          running = false;
+          showGameOver();
+        }
+      }
+    }
+
+    for(var k=particles.length-1;k>=0;k--){
+      var pt = particles[k];
+      pt.x+=pt.vx; pt.y+=pt.vy; pt.life--;
+      if(pt.life<=0) particles.splice(k,1);
+    }
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0,0,W,H);
+
+    for(var i=0;i<npcs.length;i++){
+      var n = npcs[i];
+      ctx.beginPath();
+      ctx.arc(n.x,n.y,n.r,0,Math.PI*2);
+      ctx.fillStyle = n.hitFlash>0 ? '#E24B4A' : '#D85A30';
+      ctx.fill();
+      var barW = 26;
+      ctx.fillStyle = '#F09595';
+      ctx.fillRect(n.x-barW/2, n.y-n.r-10, barW, 4);
+      ctx.fillStyle = '#791F1F';
+      ctx.fillRect(n.x-barW/2, n.y-n.r-10, barW*(n.hp/n.maxHp), 4);
+    }
+
+    for(var j=0;j<particles.length;j++){
+      var pt = particles[j];
+      ctx.globalAlpha = Math.max(0, pt.life/20);
+      ctx.fillStyle = '#D85A30';
+      ctx.beginPath();
+      ctx.arc(pt.x,pt.y,3,0,Math.PI*2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    if(player.attacking>0){
+      var ax = player.x + player.facing.x*30;
+      var ay = player.y + player.facing.y*30;
+      ctx.beginPath();
+      ctx.arc(ax,ay,20,0,Math.PI*2);
+      ctx.fillStyle = 'rgba(55,138,221,0.35)';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(player.x,player.y,player.r,0,Math.PI*2);
+    ctx.fillStyle = '#378ADD';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(player.x+player.facing.x*10, player.y+player.facing.y*10, 4, 0, Math.PI*2);
+    ctx.fillStyle = '#2c2c2a';
+    ctx.fill();
+  }
+
+  function loop(){
+    update();
+    draw();
+    if(running) requestAnimationFrame(loop);
+  }
+
+  function showGameOver(){
+    overlay.innerHTML = '';
+    overlay.style.display = 'flex';
+    var title = document.createElement('div');
+    title.textContent = '게임 종료 — 점수 ' + score + ' (웨이브 ' + wave + ')';
+    var btn = document.createElement('button');
+    btn.textContent = '다시 시작';
+    btn.onclick = function(){
+      overlay.style.display = 'none';
+      reset();
+      requestAnimationFrame(loop);
+    };
+    overlay.appendChild(title);
+    overlay.appendChild(btn);
+  }
+
+  startBtn.onclick = function(){
+    overlay.style.display = 'none';
+    reset();
+    requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>
